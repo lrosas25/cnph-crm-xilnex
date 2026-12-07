@@ -28,28 +28,28 @@ const CustomerSchema = new mongoose.Schema({
     required: [true, 'Please add a birthdate'],
     validate: {
       validator: function(value) {
-        // Check if birthdate is not in the future
         const today = new Date();
         if (value >= today) {
           return false;
         }
-        
-        // Check minimum age (13 years)
-        const age = today.getFullYear() - value.getFullYear();
-        const monthDiff = today.getMonth() - value.getMonth();
-        
-        if (age < 13 || (age === 13 && monthDiff < 0)) {
+
+        // Minimum age 18 (exact to the day)
+        const eighteenYearsAgo = new Date(today);
+        eighteenYearsAgo.setFullYear(today.getFullYear() - 18);
+        if (value > eighteenYearsAgo) {
           return false;
         }
-        
-        // Check maximum reasonable age (120 years)
-        if (age > 120) {
+
+        // Maximum reasonable age (120 years)
+        const maxAgeDate = new Date(today);
+        maxAgeDate.setFullYear(today.getFullYear() - 120);
+        if (value < maxAgeDate) {
           return false;
         }
-        
+
         return true;
       },
-      message: 'Please provide a valid birthdate (minimum age 13 years)'
+      message: 'Please provide a valid birthdate (minimum age 18 years)'
     }
   },
   phone: {

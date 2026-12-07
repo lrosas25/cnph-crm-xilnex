@@ -67,6 +67,31 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { customerAPI } from '../services/api';
 
+const MIN_CUSTOMER_AGE = 18;
+const MAX_CUSTOMER_AGE = 120;
+
+// Small labelled divider used to group related form fields
+const FormSection = ({ title }) => (
+  <Box display="flex" alignItems="center" gap={1.5} mt={2.5} mb={2}>
+    <Typography
+      variant="overline"
+      color="text.secondary"
+      sx={{ fontWeight: 700, letterSpacing: 1, lineHeight: 1, whiteSpace: 'nowrap' }}
+    >
+      {title}
+    </Typography>
+    <Divider sx={{ flex: 1 }} />
+  </Box>
+);
+
+// Local midnight `years` years before today (birthdays on/before this make the customer that old)
+const yearsAgo = (years) => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setFullYear(d.getFullYear() - years);
+  return d;
+};
+
 // Per-device memory of the outlet picked on this form (never defaults to an outlet)
 const OUTLET_STORAGE_KEY = 'crm.addCustomer.outlet';
 
@@ -186,17 +211,13 @@ function AddCustomer() {
         if (!value.trim()) {
           errors.birthdate = 'Birthdate is required';
         } else {
-          const birthDate = new Date(value);
-          const today = new Date();
-          const age = today.getFullYear() - birthDate.getFullYear();
-          const monthDiff = today.getMonth() - birthDate.getMonth();
-          
-          if (birthDate >= today) {
-            errors.birthdate = 'Birthdate cannot be in the future';
-          } else if (age < 13 || (age === 13 && monthDiff < 0)) {
-            errors.birthdate = 'Customer must be at least 13 years old';
-          } else if (age > 120) {
+          const [y, m, d] = value.split('-').map(Number);
+          const birthDate = new Date(y, m - 1, d);
+
+          if (Number.isNaN(birthDate.getTime()) || birthDate < yearsAgo(MAX_CUSTOMER_AGE)) {
             errors.birthdate = 'Please enter a valid birthdate';
+          } else if (birthDate > yearsAgo(MIN_CUSTOMER_AGE)) {
+            errors.birthdate = `Customer must be at least ${MIN_CUSTOMER_AGE} years old`;
           }
         }
         break;
@@ -204,7 +225,7 @@ function AddCustomer() {
         if (!value.trim()) {
           errors.phone = 'Phone number is required';
         } else if (!/^\+639\d{9}$/.test(value)) {
-          errors.phone = 'Phone number must follow the format +639171234567';
+          errors.phone = 'Enter a 10-digit mobile number starting with 9 (e.g. 9171234567)';
         }
         break;
       case 'outlet':
@@ -247,7 +268,11 @@ function AddCustomer() {
   };
 
   const handleDateChange = (date) => {
-    const dateValue = date ? date.toISOString().split('T')[0] : '';
+    // Format in local time; toISOString() would shift the day back in UTC+8
+    const isValid = date instanceof Date && !Number.isNaN(date.getTime());
+    const dateValue = isValid
+      ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+      : '';
     
     // Validate field on change
     const fieldErrors = validateField('birthdate', dateValue);
@@ -404,7 +429,7 @@ function AddCustomer() {
       case 0:
         return (
           <Grid container spacing={2}>
-            <Grid item xs={12}>
+            <Grid size={12}>
               <Box display="flex" alignItems="center" mb={1}>
                 <Avatar sx={{ bgcolor: 'primary.main', mr: 2, width: 48, height: 48 }}>
                   <SecurityIcon />
@@ -420,7 +445,7 @@ function AddCustomer() {
               </Box>
             </Grid>
 
-            <Grid item xs={12}>
+            <Grid size={12}>
               <Paper elevation={1} sx={{ p: 2, bgcolor: 'grey.50', border: '1px solid', borderColor: 'grey.300' }}>
                 <Box display="flex" alignItems="center" mb={1}>
                   <PrivacyTipIcon color="primary" sx={{ mr: 1 }} />
@@ -517,7 +542,7 @@ function AddCustomer() {
               </Paper>
             </Grid>
 
-            <Grid item xs={12} ref={agreeRef}>
+            <Grid size={12} ref={agreeRef}>
               <FormGroup>
                 <FormControlLabel
                   control={
@@ -603,18 +628,23 @@ function AddCustomer() {
         return (
           <Box>
             {/* Title Row */}
-            <Box display="flex" alignItems="center" mb={2}>
+            <Box display="flex" alignItems="center" mb={1}>
               <Avatar sx={{ bgcolor: 'primary.main', mr: 2 }}>
                 <PersonIcon />
               </Avatar>
-              <Typography variant="h6" color="primary">
-                Personal Information
-              </Typography>
+              <Box>
+                <Typography variant="h6" color="primary" lineHeight={1.2}>
+                  Customer Information
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Fields marked with * are required
+                </Typography>
+              </Box>
             </Box>
 
-            {/* Input Fields Grid */}
+            <FormSection title="Personal Details" />
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   label="First Name"
@@ -642,7 +672,7 @@ function AddCustomer() {
                 />
               </Grid>
 
-              <Grid item xs={12} sm={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   label="Last Name"
@@ -669,8 +699,11 @@ function AddCustomer() {
                   }}
                 />
               </Grid>
+            </Grid>
 
-              <Grid item xs={12}>
+            <FormSection title="Contact Information" />
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   label="Email Address"
@@ -699,36 +732,54 @@ function AddCustomer() {
                 />
               </Grid>
 
-              <Grid item xs={12}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
-                  label="Mobile/Phone Number"
+                  label="Mobile Number"
                   name="phone"
-                  value={formData.phone}
-                  onChange={handleInputChange}
+                  // Show only the local part; "+63" is a fixed prefix
+                  value={formData.phone.replace(/^\+63/, '')}
+                  onChange={(e) => {
+                    let digits = e.target.value.replace(/\D/g, '');
+                    // Accept pasted numbers like +639171234567, 639171234567 or 09171234567
+                    if (digits.length > 10 && digits.startsWith('63')) digits = digits.slice(2);
+                    if (digits.startsWith('0')) digits = digits.slice(1);
+                    digits = digits.slice(0, 10);
+                    handleInputChange({
+                      target: { name: 'phone', value: digits ? `+63${digits}` : '' },
+                    });
+                  }}
                   required
                   error={!!formErrors.phone}
-                  helperText={formErrors.phone || "Format: +639171234567"}
-                  placeholder="+639171234567"
+                  helperText={formErrors.phone || 'Enter your 10-digit mobile number starting with 9'}
+                  placeholder="9171234567"
+                  inputProps={{ inputMode: 'numeric', autoComplete: 'tel-national' }}
                   InputProps={{
                     startAdornment: (
                       <InputAdornment position="start">
-                        <PhoneIcon color="action" />
+                        <PhoneIcon color="action" sx={{ mr: 1 }} />
+                        <Typography component="span" fontWeight={600} color="text.primary">
+                          +63
+                        </Typography>
                       </InputAdornment>
                     ),
                   }}
                   variant="outlined"
                 />
               </Grid>
+            </Grid>
 
-              <Grid item xs={12} sm={6}>
+            <FormSection title="Registration Details" />
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <LocalizationProvider dateAdapter={AdapterDateFns}>
                   <DatePicker
-                    label="Birthdate *"
-                    value={formData.birthdate ? new Date(formData.birthdate) : null}
+                    label="Birthdate"
+                    value={formData.birthdate ? new Date(`${formData.birthdate}T00:00:00`) : null}
                     onChange={handleDateChange}
-                    maxDate={new Date()}
-                    defaultCalendarMonth={new Date(2000, 5)} // June 2000
+                    minDate={yearsAgo(MAX_CUSTOMER_AGE)}
+                    maxDate={yearsAgo(MIN_CUSTOMER_AGE)}
+                    referenceDate={new Date(2000, 5)} // June 2000
                     views={['year', 'month', 'day']}
                     openTo="year"
                     enableAccessibleFieldDOMStructure={false}
@@ -740,7 +791,7 @@ function AddCustomer() {
                         fullWidth: true,
                         required: true,
                         error: !!formErrors.birthdate,
-                        helperText: formErrors.birthdate || "Required for age verification and personalized service",
+                        helperText: formErrors.birthdate || `Customer must be at least ${MIN_CUSTOMER_AGE} years old`,
                         InputProps: {
                           startAdornment: (
                             <InputAdornment position="start">
@@ -762,7 +813,7 @@ function AddCustomer() {
                 </LocalizationProvider>
               </Grid>
 
-              <Grid item xs={12} sm={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   select

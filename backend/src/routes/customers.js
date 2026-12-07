@@ -26,21 +26,23 @@ const customerValidation = [
     .custom((value) => {
       const birthDate = new Date(value);
       const today = new Date();
-      const age = today.getFullYear() - birthDate.getFullYear();
-      const monthDiff = today.getMonth() - birthDate.getMonth();
-      
+
       if (birthDate >= today) {
         throw new Error('Birthdate cannot be in the future');
       }
-      
-      if (age < 13 || (age === 13 && monthDiff < 0)) {
-        throw new Error('Customer must be at least 13 years old');
+
+      const eighteenYearsAgo = new Date(today);
+      eighteenYearsAgo.setFullYear(today.getFullYear() - 18);
+      if (birthDate > eighteenYearsAgo) {
+        throw new Error('Customer must be at least 18 years old');
       }
-      
-      if (age > 120) {
+
+      const maxAgeDate = new Date(today);
+      maxAgeDate.setFullYear(today.getFullYear() - 120);
+      if (birthDate < maxAgeDate) {
         throw new Error('Please enter a valid birthdate');
       }
-      
+
       return true;
     }),
   body('outlet').trim().isLength({ min: 1 }).withMessage('Outlet is required')
