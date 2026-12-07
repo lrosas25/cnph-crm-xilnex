@@ -136,8 +136,15 @@ app.use(limiter);
 // CORS configuration - handle both direct and proxied requests
 const corsOptions = {
   origin: function (origin, callback) {
+    const configuredOrigins = (process.env.FRONTEND_URL || 'http://localhost:3310')
+      .split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
+      .map((o) => {
+        try { return new URL(o).origin; } catch (e) { return o; }
+      });
     const allowedOrigins = [
-      process.env.FRONTEND_URL || 'http://localhost:3310',
+      ...configuredOrigins,
       'http://localhost:3310', // Development frontend
       'http://192.168.100.19:3310' // Production frontend
     ];
