@@ -20,7 +20,7 @@ function App() {
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <AuthProvider>
-        <Router>
+        <Router basename="/crm">
           <Layout>
             <Box sx={{ p: 3 }}>
               <Routes>

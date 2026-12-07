@@ -83,9 +83,7 @@ const sourceOptions = [
 
 const steps = [
   'Data Privacy Agreement',
-  'Basic Information', 
-  'Contact Details', 
-  'Address & Notes'
+  'Basic Information'
 ];
 
 function AddCustomer() {
@@ -167,6 +165,9 @@ function AddCustomer() {
         } else if (!/^\+639\d{9}$/.test(value)) {
           errors.phone = 'Phone number must follow the format +639171234567';
         }
+        break;
+      case 'outlet':
+        if (!value) errors.outlet = 'Outlet is required';
         break;
       default:
         break;
@@ -255,7 +256,7 @@ function AddCustomer() {
     
     // Validate all required fields
     const allErrors = {};
-    ['firstName', 'lastName', 'email', 'birthdate'].forEach(field => {
+    ['firstName', 'lastName', 'email', 'phone', 'birthdate', 'outlet'].forEach(field => {
       const fieldErrors = validateField(field, formData[field]);
       Object.assign(allErrors, fieldErrors);
     });
@@ -312,6 +313,18 @@ function AddCustomer() {
       setLoading(false);
     }
   };
+
+  const mandatoryFields = ['firstName', 'lastName', 'email', 'phone', 'birthdate', 'outlet'];
+  const filledMandatory = mandatoryFields.filter(
+    (f) => formData[f] && String(formData[f]).trim() !== ''
+  ).length;
+  // 0% initially, 25% when agreed, 50% on Basic Information, up to 100% when all mandatory fields filled
+  let progress = 0;
+  if (activeStep === 0) {
+    progress = privacyAgreed ? 25 : 0;
+  } else {
+    progress = Math.round(50 + (filledMandatory / mandatoryFields.length) * 50);
+  }
 
   const handleNext = (e) => {
     e.preventDefault(); // Prevent any form submission
@@ -630,6 +643,28 @@ function AddCustomer() {
                 />
               </Grid>
 
+              <Grid item xs={12}>
+                <TextField
+                  fullWidth
+                  label="Mobile/Phone Number"
+                  name="phone"
+                  value={formData.phone}
+                  onChange={handleInputChange}
+                  required
+                  error={!!formErrors.phone}
+                  helperText={formErrors.phone || "Format: +639171234567"}
+                  placeholder="+639171234567"
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <PhoneIcon color="action" />
+                      </InputAdornment>
+                    ),
+                  }}
+                  variant="outlined"
+                />
+              </Grid>
+
               <Grid item xs={12} sm={6}>
                 <LocalizationProvider dateAdapter={AdapterDateFns}>
                   <DatePicker
@@ -670,175 +705,6 @@ function AddCustomer() {
                   />
                 </LocalizationProvider>
               </Grid>
-            </Grid>
-          </Box>
-        );
-      
-      case 2:
-        return (
-          <Box>
-            {/* Title Row */}
-            <Box display="flex" alignItems="center" mb={4}>
-              <Avatar sx={{ bgcolor: 'secondary.main', mr: 2 }}>
-                <BusinessIcon />
-              </Avatar>
-              <Typography variant="h6" color="secondary">
-                Contact & Business Information
-              </Typography>
-            </Box>
-
-            {/* Input Fields Grid */}
-            <Grid container spacing={3}>
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="Email Address"
-                  name="email"
-                  type="email"
-                  value={formData.email}
-                  onChange={handleInputChange}
-                  required
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <EmailIcon color="action" />
-                      </InputAdornment>
-                    ),
-                  }}
-                  variant="outlined"
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="Phone Number"
-                  name="phone"
-                  value={formData.phone}
-                  onChange={handleInputChange}
-                  required
-                  error={!!formErrors.phone}
-                  helperText={formErrors.phone || "Format: +639171234567"}
-                  placeholder="+639171234567"
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <PhoneIcon color="action" />
-                      </InputAdornment>
-                    ),
-                  }}
-                  variant="outlined"
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="Company"
-                  name="company"
-                  value={formData.company}
-                  onChange={handleInputChange}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <BusinessIcon color="action" />
-                      </InputAdornment>
-                    ),
-                  }}
-                  variant="outlined"
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="Position/Title"
-                  name="position"
-                  value={formData.position}
-                  onChange={handleInputChange}
-                  variant="outlined"
-                />
-              </Grid>
-            </Grid>
-          </Box>
-        );
-      
-      case 3:
-        return (
-          <Box>
-            {/* Title Row */}
-            <Box display="flex" alignItems="center" mb={4}>
-              <Avatar sx={{ bgcolor: 'success.main', mr: 2 }}>
-                <LocationIcon />
-              </Avatar>
-              <Typography variant="h6" color="success.main">
-                Address & Additional Information
-              </Typography>
-            </Box>
-
-            {/* Input Fields Grid */}
-            <Grid container spacing={3}>
-              <Grid item xs={12}>
-                <TextField
-                  fullWidth
-                  label="Street Address"
-                  name="address.street"
-                  value={formData.address.street}
-                  onChange={handleInputChange}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <LocationIcon color="action" />
-                      </InputAdornment>
-                    ),
-                  }}
-                  variant="outlined"
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="City"
-                  name="address.city"
-                  value={formData.address.city}
-                  onChange={handleInputChange}
-                  variant="outlined"
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="State/Province"
-                  name="address.state"
-                  value={formData.address.state}
-                  onChange={handleInputChange}
-                  variant="outlined"
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="ZIP/Postal Code"
-                  name="address.zipCode"
-                  value={formData.address.zipCode}
-                  onChange={handleInputChange}
-                  variant="outlined"
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="Country"
-                  name="address.country"
-                  value={formData.address.country}
-                  onChange={handleInputChange}
-                  variant="outlined"
-                />
-              </Grid>
 
               <Grid item xs={12} sm={6}>
                 <TextField
@@ -849,6 +715,8 @@ function AddCustomer() {
                   value={formData.outlet}
                   onChange={handleInputChange}
                   required
+                  error={!!formErrors.outlet}
+                  helperText={formErrors.outlet || "Select the store/outlet for this customer"}
                   InputProps={{
                     startAdornment: (
                       <InputAdornment position="start">
@@ -857,7 +725,6 @@ function AddCustomer() {
                     ),
                   }}
                   variant="outlined"
-                  helperText="Select the store/outlet for this customer"
                   disabled={outletsLoading}
                 >
                   {outletsLoading ? (
@@ -884,27 +751,6 @@ function AddCustomer() {
                     ))
                   )}
                 </TextField>
-              </Grid>
-
-              <Grid item xs={12}>
-                <TextField
-                  fullWidth
-                  label="Notes"
-                  name="notes"
-                  value={formData.notes}
-                  onChange={handleInputChange}
-                  multiline
-                  rows={4}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start" sx={{ alignSelf: 'flex-start', mt: 1 }}>
-                        <NotesIcon color="action" />
-                      </InputAdornment>
-                    ),
-                  }}
-                  variant="outlined"
-                  placeholder="Add any additional notes about this customer..."
-                />
               </Grid>
             </Grid>
           </Box>
@@ -1067,12 +913,12 @@ function AddCustomer() {
                   Step {activeStep + 1} of {steps.length} - {steps[activeStep]}
                 </Typography>
                 <Typography variant="caption" color="primary.main" fontWeight={600}>
-                  {Math.round(((activeStep + 1) / steps.length) * 100)}% Complete
+                  {progress}% Complete
                 </Typography>
               </Box>
               <LinearProgress 
                 variant="determinate" 
-                value={((activeStep + 1) / steps.length) * 100}
+                value={progress}
                 sx={{
                   height: 8,
                   borderRadius: 4,
