@@ -1,42 +1,100 @@
-const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const User = require('../models/User');
+const apollo = require('../services/apolloService');
 
-// Protect routes - authentication middleware
-const protect = async (req, res, next) => {
-  let token;
+// Short-lived cache of Apollo verification results, keyed by token hash, to avoid
+// calling Apollo (and hitting its rate limit) on every API request.
+const verifyCache = new Map();
+const cacheTtlMs = () => {
+  const ttl = parseInt(process.env.APOLLO_VERIFY_CACHE_MS, 10);
+  return Number.isNaN(ttl) ? 60000 : ttl;
+};
 
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    try {
-      // Get token from header
-      token = req.headers.authorization.split(' ')[1];
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
-      // Verify token
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-      // Get user from the token
-      req.user = await User.findById(decoded.id).select('-password');
-
-      if (!req.user) {
-        return res.status(401).json({
-          success: false,
-          message: 'User not found'
-        });
-      }
-
-      next();
-    } catch (error) {
-      return res.status(401).json({
-        success: false,
-        message: 'Not authorized, token failed'
-      });
-    }
+const verifyWithApollo = async (token) => {
+  const key = hashToken(token);
+  const now = Date.now();
+  const cached = verifyCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return cached.result;
   }
 
+  const result = await apollo.verifyToken(token);
+
+  if (result && result.valid) {
+    const tokenExpiresAt = result.exp ? result.exp * 1000 : now;
+    const expiresAt = Math.min(now + cacheTtlMs(), tokenExpiresAt);
+    if (expiresAt > now) {
+      if (verifyCache.size > 1000) {
+        for (const [k, v] of verifyCache) {
+          if (v.expiresAt <= now) verifyCache.delete(k);
+        }
+      }
+      verifyCache.set(key, { result, expiresAt });
+    }
+  } else {
+    verifyCache.delete(key);
+  }
+
+  return result;
+};
+
+const unauthorized = (res, message = 'Your Apollo session has expired. Please sign in again.') =>
+  res.status(401).json({ success: false, message });
+
+// Protect routes - every request must carry a valid Apollo SSO access token
+const protect = async (req, res, next) => {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+
   if (!token) {
-    return res.status(401).json({
+    return unauthorized(res, 'Not authorized, no token');
+  }
+
+  if (!apollo.isEnabled()) {
+    return res.status(503).json({
       success: false,
-      message: 'Not authorized, no token'
+      message: 'Apollo SSO is not configured. Please contact your administrator.'
     });
+  }
+
+  let result;
+  try {
+    result = await verifyWithApollo(token);
+  } catch (err) {
+    if (!(err instanceof apollo.ApolloError)) return next(err);
+    if (err.status === undefined || err.status >= 500 || err.status === 429) {
+      return res.status(503).json({
+        success: false,
+        message: 'Apollo SSO is currently unavailable. Please try again later.'
+      });
+    }
+    return unauthorized(res);
+  }
+
+  if (!result || !result.valid || result.client_id !== process.env.APOLLO_CLIENT_ID) {
+    return unauthorized(res);
+  }
+
+  try {
+    const user = await User.findOne({ apolloId: result.sub });
+    if (!user || !user.isActive) {
+      return unauthorized(res, 'Not authorized, please sign in with Apollo');
+    }
+
+    // Keep the CRM role in sync with the roles currently assigned in Apollo
+    const role = apollo.mapRole(result.roles);
+    if (user.role !== role) {
+      user.role = role;
+      await user.save();
+    }
+
+    req.user = user;
+    req.apollo = result;
+    next();
+  } catch (err) {
+    next(err);
   }
 };
 
@@ -53,7 +111,10 @@ const authorize = (...roles) => {
   };
 };
 
+const clearVerifyCache = () => verifyCache.clear();
+
 module.exports = {
   protect,
-  authorize
+  authorize,
+  clearVerifyCache
 };

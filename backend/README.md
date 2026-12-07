@@ -51,8 +51,8 @@ cp .env.example .env
 NODE_ENV=development
 PORT=5000
 MONGODB_URI=mongodb://localhost:27017/crm_database
-JWT_SECRET=your_super_secret_jwt_key_here
-JWT_EXPIRE=30d
+APOLLO_API_URL=https://apollo.ftsfood.com.ph/api
+APOLLO_CLIENT_ID=your-apollo-client-id
 FRONTEND_URL=http://localhost:3000
 ```
 
@@ -74,12 +74,16 @@ The API will be available at `http://localhost:5000`
 ## API Endpoints
 
 ### Authentication
-- `POST /api/auth/register` - Register new user
-- `POST /api/auth/login` - Login user
-- `POST /api/auth/logout` - Logout user
+Login uses **Apollo SSO only** (`https://apollo.ftsfood.com.ph/api-docs`). Configure `APOLLO_API_URL` and `APOLLO_CLIENT_ID` in `.env`; without them nobody can sign in.
+The CRM does not issue its own JWTs: clients use Apollo's access token (60 min) as `Authorization: Bearer <token>` and renew it with Apollo's refresh token (15 days). Every protected request is validated by Apollo (`POST /token/verify`, cached for `APOLLO_VERIFY_CACHE_MS`).
+Apollo users are mirrored into the local `users` collection on login (linked by email, legacy local passwords are removed); Apollo roles named `admin`/`manager` map to the CRM roles (re-synced on each verification), everything else is `user`.
+There is no local-password login, fallback, self-registration or password management — accounts and passwords are managed in Apollo.
+
+- `POST /api/auth/login` - Login with `{ username, password }` (Apollo username or email); returns `token` and `refreshToken` from Apollo
+- `POST /api/auth/refresh` - Exchange `{ refreshToken }` for a new Apollo access token
+- `POST /api/auth/logout` - Logout user (client discards the Apollo tokens)
 - `GET /api/auth/me` - Get current user
-- `PUT /api/auth/updatedetails` - Update user details
-- `PUT /api/auth/updatepassword` - Update password
+- `PUT /api/auth/updatedetails` - Update phone (name/email come from Apollo)
 
 ### Users (Admin/Manager only)
 - `GET /api/users` - Get all users
@@ -122,8 +126,9 @@ The API will be available at `http://localhost:5000`
 | NODE_ENV | Environment mode | development |
 | PORT | Server port | 5000 |
 | MONGODB_URI | MongoDB connection string | - |
-| JWT_SECRET | JWT signing secret | - |
-| JWT_EXPIRE | JWT expiration time | 30d |
+| APOLLO_API_URL | Apollo SSO API base URL | https://apollo.ftsfood.com.ph/api |
+| APOLLO_CLIENT_ID | Apollo client ID of the CRM application (required for login) | - |
+| APOLLO_VERIFY_CACHE_MS | How long a successful Apollo token verification is reused | 60000 |
 | FRONTEND_URL | Frontend URL for CORS | http://localhost:3000 |
 | XILNEX_API_URL | Xilnex API base URL | https://api.xilnex.com |
 | XILNEX_APPID | Xilnex application ID | - |

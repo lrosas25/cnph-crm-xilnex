@@ -27,11 +27,12 @@ console.log('=====================================');
 // Validate required environment variables
 const requiredEnvVars = [
   'MONGODB_URI',
-  'JWT_SECRET',
-  'JWT_EXPIRE',
-  'JWT_COOKIE_EXPIRE',
   'PORT'
 ];
+
+if (!process.env.APOLLO_CLIENT_ID) {
+  console.warn('⚠️  APOLLO_CLIENT_ID is not set - Apollo SSO login and all protected routes will be unavailable.');
+}
 
 const missingEnvVars = requiredEnvVars.filter(envVar => !process.env[envVar]);
 

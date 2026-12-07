@@ -1,8 +1,19 @@
 import axios from 'axios';
 
+const baseURL = process.env.REACT_APP_API_URL || 'http://localhost:5685/api';
+
+// Apollo SSO tokens: short-lived access token + refresh token (renewed via /auth/refresh)
+export const TOKEN_KEY = 'token';
+export const REFRESH_TOKEN_KEY = 'refreshToken';
+
+export const clearTokens = () => {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
+};
+
 // Create axios instance with base configuration
 const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5685/api',
+  baseURL,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -11,7 +22,7 @@ const api = axios.create({
 // Request interceptor for adding auth token if needed
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('token');
+    const token = localStorage.getItem(TOKEN_KEY);
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -22,14 +33,47 @@ api.interceptors.request.use(
   }
 );
 
-// Response interceptor for handling errors
+// Shared so concurrent 401s trigger a single Apollo refresh
+let refreshPromise = null;
+
+const refreshAccessToken = () => {
+  if (!refreshPromise) {
+    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+    refreshPromise = (refreshToken
+      ? axios.post(`${baseURL}/auth/refresh`, { refreshToken }).then(({ data }) => {
+          localStorage.setItem(TOKEN_KEY, data.token);
+          return data.token;
+        })
+      : Promise.reject(new Error('No refresh token'))
+    ).finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+};
+
+// Response interceptor: on 401, renew the Apollo access token once, else sign out
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      // Handle unauthorized access
-      localStorage.removeItem('token');
-      window.location.href = '/login';
+  async (error) => {
+    const original = error.config || {};
+    const isAuthRequest = /\/auth\/(login|refresh)$/.test(original.url || '');
+
+    if (error.response?.status === 401 && !isAuthRequest) {
+      if (!original._retried) {
+        original._retried = true;
+        try {
+          const token = await refreshAccessToken();
+          original.headers = { ...original.headers, Authorization: `Bearer ${token}` };
+          return api(original);
+        } catch (refreshError) {
+          // fall through to sign-out
+        }
+      }
+      clearTokens();
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   }
@@ -68,15 +112,10 @@ export const customerAPI = {
   },
 };
 
-// Auth API functions (for future use)
+// Auth API functions
 export const authAPI = {
   login: async (credentials) => {
     const response = await api.post('/auth/login', credentials);
-    return response.data;
-  },
-
-  register: async (userData) => {
-    const response = await api.post('/auth/register', userData);
     return response.data;
   },
 

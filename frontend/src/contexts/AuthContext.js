@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { authAPI } from '../services/api';
+import { authAPI, TOKEN_KEY, REFRESH_TOKEN_KEY, clearTokens } from '../services/api';
 
 const AuthContext = createContext();
 
@@ -23,19 +23,19 @@ export const AuthProvider = ({ children }) => {
 
   const checkAuthStatus = async () => {
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem(TOKEN_KEY);
       if (token) {
         const userData = await authAPI.getCurrentUser();
         if (userData.success) {
           setUser(userData.data);
           setIsAuthenticated(true);
         } else {
-          localStorage.removeItem('token');
+          clearTokens();
           setIsAuthenticated(false);
         }
       }
     } catch (error) {
-      localStorage.removeItem('token');
+      clearTokens();
       setIsAuthenticated(false);
     } finally {
       setLoading(false);
@@ -46,7 +46,8 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await authAPI.login(credentials);
       if (response.success) {
-        localStorage.setItem('token', response.token);
+        localStorage.setItem(TOKEN_KEY, response.token);
+        localStorage.setItem(REFRESH_TOKEN_KEY, response.refreshToken);
         setUser(response.data);
         setIsAuthenticated(true);
         return { success: true };
@@ -61,27 +62,8 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const register = async (userData) => {
-    try {
-      const response = await authAPI.register(userData);
-      if (response.success) {
-        localStorage.setItem('token', response.token);
-        setUser(response.data);
-        setIsAuthenticated(true);
-        return { success: true };
-      } else {
-        return { success: false, message: response.message || 'Registration failed' };
-      }
-    } catch (error) {
-      return { 
-        success: false, 
-        message: error.response?.data?.message || 'Registration failed. Please try again.' 
-      };
-    }
-  };
-
   const logout = () => {
-    localStorage.removeItem('token');
+    clearTokens();
     setUser(null);
     setIsAuthenticated(false);
   };
@@ -91,7 +73,6 @@ export const AuthProvider = ({ children }) => {
     loading,
     isAuthenticated,
     login,
-    register,
     logout,
     checkAuthStatus
   };

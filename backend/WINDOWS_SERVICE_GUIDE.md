@@ -78,9 +78,8 @@ Edit `.env.service` with your production settings:
 NODE_ENV=production
 PORT=5000
 MONGO_URI=mongodb://localhost:27017/crm_production
-JWT_SECRET=your-super-secure-jwt-secret-here
-JWT_EXPIRE=30d
-JWT_COOKIE_EXPIRE=30
+APOLLO_API_URL=https://apollo.ftsfood.com.ph/api
+APOLLO_CLIENT_ID=your-apollo-client-id
 FRONTEND_URL=http://localhost:3000
 ```
 

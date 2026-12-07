@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { keyframes } from '@emotion/react';
 import {
   Box,
   Typography,
@@ -36,6 +37,8 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Snackbar,
+  Slide,
 } from '@mui/material';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
@@ -64,6 +67,40 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { customerAPI } from '../services/api';
 
+// Per-device memory of the outlet picked on this form (never defaults to an outlet)
+const OUTLET_STORAGE_KEY = 'crm.addCustomer.outlet';
+
+const getRememberedOutlet = (activeOutlets) => {
+  try {
+    const code = localStorage.getItem(OUTLET_STORAGE_KEY);
+    if (code && activeOutlets.some((o) => o.code === code)) return code;
+    // Forget outlets that were deactivated or removed
+    if (code && activeOutlets.length > 0) localStorage.removeItem(OUTLET_STORAGE_KEY);
+  } catch (e) {
+    // Storage unavailable (e.g. private mode) - fall back to blank
+  }
+  return '';
+};
+
+const rememberOutlet = (code) => {
+  try {
+    if (code) localStorage.setItem(OUTLET_STORAGE_KEY, code);
+    else localStorage.removeItem(OUTLET_STORAGE_KEY);
+  } catch (e) {
+    // Ignore storage errors; the selection still works for this session
+  }
+};
+
+// Bouncing "look here" nudge for the privacy checkbox
+const jumpAttention = keyframes`
+  0%, 100% { transform: translateY(0) scale(1); }
+  15% { transform: translateY(-12px) scale(1.15); }
+  30% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-7px) scale(1.08); }
+  60% { transform: translateY(0) scale(1); }
+  75% { transform: translateY(-3px) scale(1.03); }
+`;
+
 const statusOptions = [
   { value: 'lead', label: 'Lead', color: 'info', icon: '👋' },
   { value: 'prospect', label: 'Prospect', color: 'warning', icon: '🎯' },
@@ -91,6 +128,10 @@ function AddCustomer() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
+  const [tipOpen, setTipOpen] = useState(true);
+  // Incremented on each blocked "Next" to (re)play the checkbox jump animation
+  const [agreeNudge, setAgreeNudge] = useState(0);
+  const agreeRef = useRef(null);
   const [activeStep, setActiveStep] = useState(0);
   const [privacyAgreed, setPrivacyAgreed] = useState(false);
   const [outlets, setOutlets] = useState([]);
@@ -197,6 +238,7 @@ function AddCustomer() {
         }
       }));
     } else {
+      if (name === 'outlet') rememberOutlet(value);
       setFormData(prev => ({
         ...prev,
         [name]: value
@@ -230,12 +272,10 @@ function AddCustomer() {
       
       if (result.success) {
         setOutlets(result.data);
-        // Set default outlet to first active outlet if available
-        if (result.data.length > 0 && !formData.outlet) {
-          setFormData(prev => ({
-            ...prev,
-            outlet: result.data[0].code
-          }));
+        // Default is blank; only restore the outlet this device chose before, if still active
+        const remembered = getRememberedOutlet(result.data);
+        if (remembered) {
+          setFormData(prev => (prev.outlet ? prev : { ...prev, outlet: remembered }));
         }
       }
     } catch (err) {
@@ -287,7 +327,7 @@ function AddCustomer() {
             position: '',
             status: 'customer',
             source: 'website',
-            outlet: outlets.length > 0 ? outlets[0].code : '',
+            outlet: getRememberedOutlet(outlets),
             notes: '',
             address: {
               street: '',
@@ -333,6 +373,8 @@ function AddCustomer() {
     // Validate privacy agreement on first step
     if (activeStep === 0 && !privacyAgreed) {
       setError('Please accept the privacy agreement to continue');
+      setAgreeNudge((n) => n + 1);
+      agreeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     
@@ -361,11 +403,11 @@ function AddCustomer() {
     switch (step) {
       case 0:
         return (
-          <Grid container spacing={3}>
+          <Grid container spacing={2}>
             <Grid item xs={12}>
-              <Box display="flex" alignItems="center" mb={3}>
-                <Avatar sx={{ bgcolor: 'primary.main', mr: 2, width: 56, height: 56 }}>
-                  <SecurityIcon fontSize="large" />
+              <Box display="flex" alignItems="center" mb={1}>
+                <Avatar sx={{ bgcolor: 'primary.main', mr: 2, width: 48, height: 48 }}>
+                  <SecurityIcon />
                 </Avatar>
                 <Box>
                   <Typography variant="h5" color="primary" fontWeight={600}>
@@ -379,8 +421,8 @@ function AddCustomer() {
             </Grid>
 
             <Grid item xs={12}>
-              <Paper elevation={1} sx={{ p: 3, bgcolor: 'grey.50', border: '1px solid', borderColor: 'grey.300' }}>
-                <Box display="flex" alignItems="center" mb={2}>
+              <Paper elevation={1} sx={{ p: 2, bgcolor: 'grey.50', border: '1px solid', borderColor: 'grey.300' }}>
+                <Box display="flex" alignItems="center" mb={1}>
                   <PrivacyTipIcon color="primary" sx={{ mr: 1 }} />
                   <Typography variant="h6" color="primary">
                     Privacy Notice and Consent Form
@@ -461,7 +503,7 @@ function AddCustomer() {
 
                 </Typography>
 
-                <Box mt={3} p={2} sx={{ bgcolor: 'info.light', borderRadius: 1 }}>
+                <Box mt={2} p={2} sx={{ bgcolor: 'info.light', borderRadius: 1 }}>
                   <Typography variant="subtitle2" fontWeight={600}>
                     Your Rights
                   </Typography>
@@ -475,15 +517,29 @@ function AddCustomer() {
               </Paper>
             </Grid>
 
-            <Grid item xs={12}>
+            <Grid item xs={12} ref={agreeRef}>
               <FormGroup>
                 <FormControlLabel
                   control={
                     <Checkbox
+                      // Re-mount on each nudge so the animation replays
+                      key={agreeNudge}
                       checked={privacyAgreed}
-                      onChange={(e) => setPrivacyAgreed(e.target.checked)}
+                      onChange={(e) => {
+                        setPrivacyAgreed(e.target.checked);
+                        if (e.target.checked) setAgreeNudge(0);
+                      }}
                       color="primary"
                       size="large"
+                      sx={
+                        agreeNudge > 0 && !privacyAgreed
+                          ? {
+                              color: 'error.main',
+                              animation: `${jumpAttention} 0.9s ease-out`,
+                              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+                            }
+                          : undefined
+                      }
                     />
                   }
                   label={
@@ -547,7 +603,7 @@ function AddCustomer() {
         return (
           <Box>
             {/* Title Row */}
-            <Box display="flex" alignItems="center" mb={4}>
+            <Box display="flex" alignItems="center" mb={2}>
               <Avatar sx={{ bgcolor: 'primary.main', mr: 2 }}>
                 <PersonIcon />
               </Avatar>
@@ -557,7 +613,7 @@ function AddCustomer() {
             </Box>
 
             {/* Input Fields Grid */}
-            <Grid container spacing={3}>
+            <Grid container spacing={2}>
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
@@ -763,9 +819,9 @@ function AddCustomer() {
 
   return (
     <Container maxWidth="lg">
-      <Box sx={{ py: 4 }}>
+      <Box>
         {/* Header */}
-        <Paper elevation={0} sx={{ mb: 4, p: 3, bgcolor: 'primary.main', color: 'white' }}>
+        <Paper elevation={0} sx={{ mb: 2, px: 2, py: 1.5, bgcolor: 'primary.main', color: 'white' }}>
           <Box display="flex" alignItems="center" justifyContent="space-between">
             <Box display="flex" alignItems="center">
               <IconButton color="inherit" onClick={handleCancel} sx={{ mr: 2 }}>
@@ -780,8 +836,8 @@ function AddCustomer() {
                 </Typography>
               </Box>
             </Box>
-            <Avatar sx={{ bgcolor: 'white', color: 'primary.main', width: 56, height: 56 }}>
-              <PersonIcon fontSize="large" />
+            <Avatar sx={{ bgcolor: 'white', color: 'primary.main', width: 48, height: 48 }}>
+              <PersonIcon />
             </Avatar>
           </Box>
         </Paper>
@@ -790,7 +846,7 @@ function AddCustomer() {
         {error && (
           <Alert 
             severity="error" 
-            sx={{ mb: 3 }}
+            sx={{ mb: 2 }}
             action={
               <IconButton
                 aria-label="close"
@@ -809,7 +865,7 @@ function AddCustomer() {
         {success && (
           <Alert 
             severity="success" 
-            sx={{ mb: 3 }}
+            sx={{ mb: 2 }}
             icon={<CheckCircleIcon fontSize="inherit" />}
           >
             Registration successful! Thank you for joining us. Your information has been saved and we'll be in touch soon.
@@ -817,7 +873,7 @@ function AddCustomer() {
         )}
 
         {/* Progress Stepper */}
-        <Paper elevation={2} sx={{ mb: 4, p: 3 }}>
+        <Paper elevation={2} sx={{ mb: 2, p: 2 }}>
           <Stepper activeStep={activeStep} alternativeLabel>
             {steps.map((label, index) => (
               <Step key={label}>
@@ -829,14 +885,14 @@ function AddCustomer() {
 
         {/* Form Content */}
         <Paper elevation={3} sx={{ overflow: 'hidden' }}>
-          <CardContent sx={{ p: 4 }}>
+          <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
             {getStepContent(activeStep)}
           </CardContent>
 
           <Divider />
 
           {/* Navigation Buttons */}
-          <Box sx={{ p: 3, bgcolor: 'grey.50' }}>
+          <Box sx={{ px: { xs: 2, sm: 3 }, py: 2, bgcolor: 'grey.50' }}>
             <Box display="flex" justifyContent="space-between">
               <Button
                 variant="outlined"
@@ -907,7 +963,7 @@ function AddCustomer() {
             </Box>
 
             {/* Progress indicator */}
-            <Box sx={{ mt: 3 }}>
+            <Box sx={{ mt: 2 }}>
               <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
                 <Typography variant="caption" color="text.secondary" fontWeight={600}>
                   Step {activeStep + 1} of {steps.length} - {steps[activeStep]}
@@ -933,16 +989,48 @@ function AddCustomer() {
           </Box>
         </Paper>
 
-        {/* Help Info */}
-        <Paper elevation={1} sx={{ mt: 3, p: 2, bgcolor: 'info.light', color: 'info.contrastText' }}>
-          <Box display="flex" alignItems="center">
-            <InfoIcon sx={{ mr: 1 }} />
-            <Typography variant="body2">
-              <strong>Tip:</strong> Required fields are marked with an asterisk (*). 
-              You can always edit customer information later from the customer details page.
-            </Typography>
-          </Box>
-        </Paper>
+        {/* Help Info: slides down from the top edge into the centre of the screen */}
+        <Snackbar
+          open={tipOpen}
+          autoHideDuration={5000}
+          onClose={(event, reason) => {
+            if (reason !== 'clickaway') setTipOpen(false);
+          }}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+          slots={{ transition: Slide }}
+          slotProps={{
+            transition: {
+              direction: 'down',
+              timeout: { enter: 700, exit: 400 },
+              easing: { enter: 'cubic-bezier(0.34, 1.56, 0.64, 1)', exit: 'ease-in' },
+            },
+          }}
+          sx={{
+            top: { xs: '50%', sm: '50%' },
+            transform: { xs: 'translateY(-50%)', sm: 'translate(-50%, -50%)' },
+          }}
+        >
+          <Alert
+            severity="info"
+            variant="filled"
+            icon={<InfoIcon fontSize="inherit" />}
+            onClose={() => setTipOpen(false)}
+            sx={{
+              width: '100%',
+              maxWidth: 560,
+              px: 3,
+              py: 2,
+              fontSize: '1rem',
+              alignItems: 'center',
+              borderRadius: 3,
+              boxShadow: '0 12px 40px rgba(2, 136, 209, 0.45)',
+              '& .MuiAlert-icon': { fontSize: 32 },
+            }}
+          >
+            <strong>Tip:</strong> Required fields are marked with an asterisk (*). 
+            You can always edit customer information later from the customer details page.
+          </Alert>
+        </Snackbar>
 
         {/* Privacy Policy Modal */}
         <Dialog

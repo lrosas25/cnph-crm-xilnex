@@ -1,41 +1,80 @@
 const { validationResult } = require('express-validator');
 const User = require('../models/User');
 const asyncHandler = require('../middleware/asyncHandler');
+const apollo = require('../services/apolloService');
 
-// @desc    Register user
-// @route   POST /api/auth/register
-// @access  Public
-const register = asyncHandler(async (req, res, next) => {
-  // Check for validation errors
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: 'Validation failed',
-      errors: errors.array()
-    });
+// Creates or updates the local CRM user that mirrors an Apollo SSO account.
+const upsertApolloUser = async (apolloData) => {
+  const apolloUser = apolloData.user || {};
+  const email = String(apolloUser.email || '').trim().toLowerCase();
+
+  if (!apolloUser.id || !email) {
+    throw new apollo.ApolloError('Your Apollo account has no email address. Please contact your administrator.', 403);
   }
 
-  const { name, email, password, role, department, phone } = req.body;
+  let user = await User.findOne({ apolloId: apolloUser.id });
+  if (!user) {
+    // Link an existing local account with the same email, if any
+    user = await User.findOne({ email });
+  }
+  if (!user) {
+    user = new User({ email });
+  }
 
-  // Create user
-  const user = await User.create({
-    name,
+  const fullName = [apolloUser.firstname, apolloUser.lastname]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+
+  user.set({
+    name: (fullName || apolloUser.username || email).slice(0, 50),
     email,
-    password,
-    role,
-    department,
-    phone
+    authProvider: 'apollo',
+    apolloId: apolloUser.id,
+    apolloUsername: apolloUser.username,
+    apolloDepartment: apolloUser.department,
+    apolloRoles: (apolloData.roles || []).map((r) => r.name).filter(Boolean),
+    role: apollo.mapRole(apolloData.roles),
+    lastLogin: new Date()
   });
+  // Apollo is the only credential store; drop any legacy local password
+  user.password = undefined;
 
-  sendTokenResponse(user, 201, res);
+  await user.save();
+  // Tokens are no longer stored server-side; remove any left over from earlier versions
+  await User.collection.updateOne({ _id: user._id }, { $unset: { apolloRefreshToken: '' } });
+  return user;
+};
+
+const toUserResponse = (user) => ({
+  id: user._id,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  department: user.department,
+  apolloUsername: user.apolloUsername
 });
 
-// @desc    Login user
+const apolloFailure = (res, err) => {
+  if (err.status === undefined || err.status >= 500) {
+    return res.status(503).json({
+      success: false,
+      message: 'Apollo SSO is currently unavailable. Please try again later.'
+    });
+  }
+  return res.status(err.status).json({ success: false, message: err.message });
+};
+
+const apolloNotConfigured = (res) =>
+  res.status(503).json({
+    success: false,
+    message: 'Apollo SSO is not configured. Please contact your administrator.'
+  });
+
+// @desc    Login user via Apollo SSO; returns Apollo's access and refresh tokens
 // @route   POST /api/auth/login
 // @access  Public
 const login = asyncHandler(async (req, res, next) => {
-  // Check for validation errors
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({
@@ -45,38 +84,68 @@ const login = asyncHandler(async (req, res, next) => {
     });
   }
 
-  const { email, password } = req.body;
-
-  // Check for user
-  const user = await User.findOne({ email }).select('+password');
-
-  if (!user) {
-    return res.status(401).json({
-      success: false,
-      message: 'Invalid credentials'
-    });
+  if (!apollo.isEnabled()) {
+    return apolloNotConfigured(res);
   }
 
-  // Check if password matches
-  const isMatch = await user.matchPassword(password);
+  const identifier = String(req.body.username || req.body.email || '').trim();
+  const { password } = req.body;
 
-  if (!isMatch) {
-    return res.status(401).json({
-      success: false,
-      message: 'Invalid credentials'
-    });
+  let apolloData;
+  let user;
+  try {
+    apolloData = await apollo.login(identifier, password);
+    user = await upsertApolloUser(apolloData);
+  } catch (err) {
+    if (!(err instanceof apollo.ApolloError)) throw err;
+    return apolloFailure(res, err);
   }
 
-  // Update last login
-  user.lastLogin = new Date();
-  await user.save();
+  if (!user.isActive) {
+    return res.status(403).json({ success: false, message: 'Your CRM account is disabled.' });
+  }
 
-  sendTokenResponse(user, 200, res);
+  res.status(200).json({
+    success: true,
+    token: apolloData.token,
+    refreshToken: apolloData.refresh_token,
+    expiresIn: apolloData.expires_in,
+    data: toUserResponse(user)
+  });
 });
 
-// @desc    Log user out / clear cookie
+// @desc    Exchange an Apollo refresh token for a new Apollo access token
+// @route   POST /api/auth/refresh
+// @access  Public
+const refresh = asyncHandler(async (req, res, next) => {
+  const refreshToken = String(req.body.refreshToken || '').trim();
+  if (!refreshToken) {
+    return res.status(400).json({ success: false, message: 'refreshToken is required' });
+  }
+
+  if (!apollo.isEnabled()) {
+    return apolloNotConfigured(res);
+  }
+
+  try {
+    const data = await apollo.refresh(refreshToken);
+    res.status(200).json({ success: true, token: data.token, expiresIn: data.expires_in });
+  } catch (err) {
+    if (!(err instanceof apollo.ApolloError)) throw err;
+    if (err.status === undefined || err.status >= 500) {
+      return apolloFailure(res, err);
+    }
+    // Expired/invalid refresh token, deactivated account or revoked assignment
+    res.status(401).json({
+      success: false,
+      message: 'Your Apollo session has expired. Please sign in again.'
+    });
+  }
+});
+
+// @desc    Log user out (Apollo tokens are discarded client-side)
 // @route   POST /api/auth/logout
-// @access  Private
+// @access  Public
 const logout = asyncHandler(async (req, res, next) => {
   res.status(200).json({
     success: true,
@@ -84,29 +153,21 @@ const logout = asyncHandler(async (req, res, next) => {
   });
 });
 
-// @desc    Get current logged in user
+// @desc    Get current logged in user (token already verified with Apollo by `protect`)
 // @route   GET /api/auth/me
 // @access  Private
 const getMe = asyncHandler(async (req, res, next) => {
-  const user = await User.findById(req.user.id);
-
   res.status(200).json({
     success: true,
-    data: user
+    data: req.user
   });
 });
 
-// @desc    Update user details
+// @desc    Update user details (name/email are owned by Apollo)
 // @route   PUT /api/auth/updatedetails
 // @access  Private
 const updateDetails = asyncHandler(async (req, res, next) => {
-  const fieldsToUpdate = {
-    name: req.body.name,
-    email: req.body.email,
-    phone: req.body.phone
-  };
-
-  const user = await User.findByIdAndUpdate(req.user.id, fieldsToUpdate, {
+  const user = await User.findByIdAndUpdate(req.user.id, { phone: req.body.phone }, {
     new: true,
     runValidators: true
   });
@@ -117,95 +178,10 @@ const updateDetails = asyncHandler(async (req, res, next) => {
   });
 });
 
-// @desc    Update password
-// @route   PUT /api/auth/updatepassword
-// @access  Private
-const updatePassword = asyncHandler(async (req, res, next) => {
-  const user = await User.findById(req.user.id).select('+password');
-
-  // Check current password
-  if (!(await user.matchPassword(req.body.currentPassword))) {
-    return res.status(401).json({
-      success: false,
-      message: 'Password is incorrect'
-    });
-  }
-
-  user.password = req.body.newPassword;
-  await user.save();
-
-  sendTokenResponse(user, 200, res);
-});
-
-// Get token from model, create cookie and send response
-const sendTokenResponse = (user, statusCode, res) => {
-  // Create token
-  const token = user.getSignedJwtToken();
-
-  const options = {
-    expires: new Date(
-      Date.now() + process.env.JWT_COOKIE_EXPIRE * 24 * 60 * 60 * 1000
-    ),
-    httpOnly: true
-  };
-
-  if (process.env.NODE_ENV === 'production') {
-    options.secure = true;
-  }
-
-  res
-    .status(statusCode)
-    .cookie('token', token, options)
-    .json({
-      success: true,
-      token,
-      data: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        department: user.department
-      }
-    });
-};
-
-// @desc    Forgot password
-// @route   POST /api/auth/forgotpassword
-// @access  Public
-const forgotPassword = asyncHandler(async (req, res, next) => {
-  // This is a placeholder implementation
-  // In a real application, you would:
-  // 1. Find user by email
-  // 2. Generate reset token
-  // 3. Send email with reset link
-  res.status(200).json({
-    success: true,
-    message: 'Password reset functionality not implemented yet'
-  });
-});
-
-// @desc    Reset password
-// @route   PUT /api/auth/resetpassword/:resettoken
-// @access  Public
-const resetPassword = asyncHandler(async (req, res, next) => {
-  // This is a placeholder implementation
-  // In a real application, you would:
-  // 1. Validate reset token
-  // 2. Update user password
-  // 3. Clear reset token
-  res.status(200).json({
-    success: true,
-    message: 'Password reset functionality not implemented yet'
-  });
-});
-
 module.exports = {
-  register,
   login,
+  refresh,
   logout,
   getMe,
-  forgotPassword,
-  resetPassword,
-  updateDetails,
-  updatePassword
+  updateDetails
 };

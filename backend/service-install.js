@@ -23,16 +23,8 @@ var svc = new Service({
       value: "mongodb://192.168.100.19:27017/crm_database"
     },
     {
-      name: "JWT_SECRET",
-      value: "your_super_secret_jwt_key_here_change_in_production"
-    },
-    {
-      name: "JWT_EXPIRE",
-      value: "30d"
-    },
-    {
-      name: "JWT_COOKIE_EXPIRE",
-      value: "30"
+      name: "APOLLO_API_URL",
+      value: "https://apollo.ftsfood.com.ph/api"
     },
     {
       name: "FRONTEND_URL",
