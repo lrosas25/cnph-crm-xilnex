@@ -24,6 +24,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { brand } from '../theme';
 
 // Seeded PRNG so the decorative pattern is identical on every render/load
 const createRandom = (seed) => () => {
@@ -50,7 +51,7 @@ const STRIPES = (() => {
       length: between(500, 1600),
       thickness: between(18, 150),
       angle: angle(),
-      color: pick(['#bbdefb', '#90caf9', '#90caf9', '#64b5f6', '#e3f2fd']),
+      color: pick([brand[100], brand[200], brand[200], brand[300], brand[50]]),
       opacity: between(0.08, 0.32),
       blur: pick(['medium', 'heavy', 'heavy']),
     });
@@ -78,7 +79,7 @@ const STRIPES = (() => {
       length: between(60, 300),
       thickness: between(6, 20),
       angle: angle(),
-      color: pick(['#42a5f5', '#42a5f5', '#2196f3', '#64b5f6']),
+      color: pick([brand[500], brand[500], brand[600], brand[400]]),
       opacity: between(0.45, 0.85),
       blur: pick(['soft', 'soft', 'medium']),
     });
@@ -98,7 +99,7 @@ function DiagonalBackground() {
         inset: 0,
         zIndex: 0,
         pointerEvents: 'none',
-        background: 'linear-gradient(90deg, #e3f2fd 0%, #f0f8ff 55%, #f5fbff 100%)',
+        background: `linear-gradient(90deg, ${brand[100]} 0%, ${brand[50]} 55%, #fdf9fa 100%)`,
       }}
     >
       <Box

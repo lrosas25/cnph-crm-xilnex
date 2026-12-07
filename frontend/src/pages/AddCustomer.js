@@ -66,6 +66,8 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { customerAPI } from '../services/api';
+import { alpha } from '@mui/material/styles';
+import { brand, brandGradient, brandGradientHover } from '../theme';
 
 const MIN_CUSTOMER_AGE = 18;
 const MAX_CUSTOMER_AGE = 120;
@@ -528,12 +530,16 @@ function AddCustomer() {
 
                 </Typography>
 
-                <Box mt={2} p={2} sx={{ bgcolor: 'info.light', borderRadius: 1 }}>
-                  <Typography variant="subtitle2" fontWeight={600}>
+                <Box
+                  mt={2}
+                  p={2}
+                  sx={{ bgcolor: 'info.light', borderRadius: 1, borderLeft: 4, borderColor: 'primary.main' }}
+                >
+                  <Typography variant="subtitle2" fontWeight={600} color="primary.dark">
                     Your Rights
                   </Typography>
 
-                  <Typography variant="body2" color="info.contrastText">
+                  <Typography variant="body2" color="text.primary">
                     You have the right to access, update, or delete your personal information at any time. You may also opt out of receiving marketing communications.
                     For any privacy-related requests or concerns, please contact us at <strong>christyngph.ecom@christyng.com.ph</strong>. <br/>
                     By providing your information, you acknowledge that you have read and understood this Privacy Notice and consent to the collection, use, and sharing of your data as described above.
@@ -999,10 +1005,10 @@ function AddCustomer() {
                         textTransform: 'none',
                         fontWeight: 600,
                         px: 4,
-                        background: 'linear-gradient(45deg, #2196F3 30%, #21CBF3 90%)',
-                        boxShadow: '0 3px 5px 2px rgba(33, 203, 243, .3)',
+                        background: brandGradient,
+                        boxShadow: `0 3px 5px 2px ${alpha(brand[500], 0.3)}`,
                         '&:hover': {
-                          background: 'linear-gradient(45deg, #1976D2 30%, #1BA3D1 90%)',
+                          background: brandGradientHover,
                         },
                       }}
                     >
@@ -1029,10 +1035,10 @@ function AddCustomer() {
                 sx={{
                   height: 8,
                   borderRadius: 4,
-                  bgcolor: 'grey.200',
+                  bgcolor: brand[100],
                   '& .MuiLinearProgress-bar': {
                     borderRadius: 4,
-                    background: 'linear-gradient(45deg, #2196F3 30%, #21CBF3 90%)',
+                    background: brandGradient,
                   },
                 }}
               />
@@ -1074,7 +1080,7 @@ function AddCustomer() {
               fontSize: '1rem',
               alignItems: 'center',
               borderRadius: 3,
-              boxShadow: '0 12px 40px rgba(2, 136, 209, 0.45)',
+              boxShadow: `0 12px 40px ${alpha(brand[600], 0.45)}`,
               '& .MuiAlert-icon': { fontSize: 32 },
             }}
           >
